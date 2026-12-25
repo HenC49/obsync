@@ -1,0 +1,435 @@
+/* Obsync - 百度网盘同步插件样式（所有类名均以 obsync- 为前缀） */
+
+.obsync-status-bar {
+  cursor: pointer;
+}
+
+.obsync-spinning svg {
+  animation: obsync-spin 1.2s linear infinite;
+}
+
+@keyframes obsync-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.obsync-settings .obsync-status-card {
+  background-color: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.obsync-status-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.obsync-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.78em;
+  font-weight: 600;
+}
+
+.obsync-badge-ok {
+  background-color: rgba(46, 160, 67, 0.16);
+  color: var(--text-success, #2ea043);
+}
+
+.obsync-badge-warn {
+  background-color: rgba(210, 153, 34, 0.18);
+  color: var(--text-warning, #d29922);
+}
+
+.obsync-quota-wrap {
+  margin-top: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.obsync-quota-bar {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background-color: var(--background-modifier-border);
+  overflow: hidden;
+}
+
+.obsync-quota-fill {
+  height: 100%;
+  background-color: var(--interactive-accent);
+  border-radius: 999px;
+}
+
+.obsync-callout {
+  background-color: var(--background-secondary);
+  border-left: 3px solid var(--interactive-accent);
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin-bottom: 12px;
+}
+
+.obsync-callout-warning {
+  border-left-color: var(--text-warning, #d29922);
+}
+
+.obsync-manual-details {
+  margin-bottom: 16px;
+  padding: 8px 10px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+}
+
+.obsync-manual-details summary {
+  cursor: pointer;
+  user-select: none;
+}
+
+.obsync-muted {
+  color: var(--text-muted);
+}
+
+.obsync-small {
+  font-size: 0.85em;
+}
+
+.obsync-text-error {
+  color: var(--text-error);
+}
+
+/* Modal styles */
+.obsync-modal .obsync-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.obsync-tab {
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  color: var(--text-normal);
+  padding: 6px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.obsync-tab-active {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+  border-color: var(--interactive-accent);
+}
+
+.obsync-device-card {
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  padding: 12px;
+  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.obsync-device-code-row,
+.obsync-device-link-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.obsync-device-code {
+  font-size: 1.2em;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--background-primary);
+}
+
+.obsync-qr-wrap {
+  display: flex;
+  justify-content: center;
+  padding-top: 4px;
+}
+
+.obsync-qr-img {
+  width: 148px;
+  height: 148px;
+  border-radius: 6px;
+  background: #ffffff;
+  padding: 4px;
+}
+
+.obsync-auth-status {
+  margin-top: 10px;
+  font-size: 0.9em;
+}
+
+/* Preview modal */
+.obsync-preview-summary {
+  margin-bottom: 12px;
+  font-weight: 500;
+}
+
+.obsync-plan-container {
+  max-height: 360px;
+  overflow-y: auto;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+
+.obsync-plan-section {
+  margin-bottom: 10px;
+}
+
+.obsync-plan-heading {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.obsync-action-delete_local,
+.obsync-action-delete_remote {
+  color: var(--text-error);
+}
+
+.obsync-action-conflict_keep_both,
+.obsync-action-merge {
+  color: var(--text-warning, #d29922);
+}
+
+.obsync-plan-list {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.obsync-plan-item {
+  margin-bottom: 3px;
+  word-break: break-all;
+}
+
+/* Log modal */
+.obsync-log-list {
+  max-height: 400px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.obsync-log-entry {
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  padding: 8px 12px;
+}
+
+.obsync-log-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.obsync-log-errors {
+  margin-top: 6px;
+}
+
+/* Conflict merge modal */
+.obsync-merge-modal-shell {
+  width: min(920px, 92vw);
+  max-width: 92vw;
+}
+
+.obsync-merge-header {
+  margin-bottom: 12px;
+}
+
+.obsync-merge-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.obsync-merge-path {
+  word-break: break-all;
+}
+
+.obsync-merge-times {
+  margin-top: 6px;
+}
+
+.obsync-badge-conflict {
+  background-color: rgba(248, 81, 73, 0.16);
+  color: var(--text-error);
+}
+
+.obsync-merge-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.obsync-merge-btn-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.obsync-merge-btn,
+.obsync-merge-choice,
+.obsync-merge-expand-btn {
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  color: var(--text-normal);
+  padding: 4px 9px;
+  border-radius: 5px;
+  font-size: 0.85em;
+  cursor: pointer;
+}
+
+.obsync-merge-choice-active {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+  border-color: var(--interactive-accent);
+}
+
+.obsync-merge-chunks {
+  max-height: 55vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding-right: 4px;
+}
+
+.obsync-merge-common {
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  padding: 6px 10px;
+}
+
+.obsync-merge-expand-btn {
+  margin: 6px 0;
+  color: var(--text-accent);
+}
+
+.obsync-merge-conflict-card {
+  border: 1px solid var(--text-warning, #d29922);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--background-primary);
+}
+
+.obsync-merge-conflict-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--background-secondary);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.obsync-merge-diff-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1px;
+  background: var(--background-modifier-border);
+}
+
+@media (max-width: 720px) {
+  .obsync-merge-diff-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.obsync-merge-pane {
+  padding: 8px 10px;
+  background: var(--background-primary);
+  overflow-x: auto;
+}
+
+.obsync-merge-pane-local {
+  background: rgba(46, 160, 67, 0.06);
+}
+
+.obsync-merge-pane-remote {
+  background: rgba(56, 139, 253, 0.07);
+}
+
+.obsync-merge-pane-selected {
+  box-shadow: inset 0 2px 0 var(--interactive-accent);
+}
+
+.obsync-merge-pane-title {
+  font-size: 0.8em;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.obsync-merge-pre {
+  margin: 0;
+  font-family: var(--font-monospace);
+  font-size: 0.86em;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.obsync-merge-base-details {
+  padding: 6px 12px 8px;
+  border-top: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+}
+
+.obsync-merge-base-details summary {
+  cursor: pointer;
+}
+
+.obsync-merge-base-pre {
+  margin-top: 6px;
+  opacity: 0.85;
+}
+
+.obsync-merge-editor {
+  width: 100%;
+  min-height: 46vh;
+  font-family: var(--font-monospace);
+  font-size: 0.9em;
+  line-height: 1.5;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  color: var(--text-normal);
+  margin-bottom: 12px;
+  resize: vertical;
+}

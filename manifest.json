@@ -1,0 +1,10 @@
+{
+  "id": "obsync-baidu-pan",
+  "name": "Obsync - 百度网盘同步",
+  "version": "0.1.0",
+  "minAppVersion": "1.4.0",
+  "description": "将 Obsidian 仓库双向同步到百度网盘（支持设备码/授权码 OAuth、增量同步、冲突策略与定时自动同步）。",
+  "author": "HenC49",
+  "authorUrl": "https://github.com/HenC49",
+  "isDesktopOnly": false
+}

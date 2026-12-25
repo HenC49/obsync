@@ -1,0 +1,70 @@
+MIT + NO CLAUDE License (MITNC-1.0)
+SPDX-License-Identifier: LicenseRef-MITNC-1.0
+
+Copyright (c) 2026 HenC49
+
+Permission is hereby granted, free of charge, to any person or entity — EXCEPT
+any Excluded Party defined below — obtaining a copy of this software, source
+code, research, prose, documentation, benchmarks, datasets, weights,
+configurations, and associated files (the "Work"), to deal in the Work without
+restriction, including without limitation the rights to use, copy, modify,
+merge, publish, distribute, sublicense, and/or sell copies of the Work, and to
+permit persons to whom the Work is furnished to do so, subject to the following
+conditions:
+
+1. Notice and Flow-Down.
+The above copyright notice, this permission notice, and Section 2 (No Claude
+Exclusion) shall be included in all copies or substantial portions of the Work.
+Any redistribution, sublicense, or derivative work (including trained weights,
+datasets, or benchmarks derived from the Work) must remain subject to Section 2.
+Any purported license or sublicense to an Excluded Party is void.
+
+2. No Claude Exclusion and Reservation of Rights.
+This Section 2 is a limitation on the scope of the license grant and an express
+reservation of all rights against Excluded Parties, including an express
+machine-readable and contractual opt-out from text and data mining (including
+under Article 4(3) of EU Directive 2019/790 and equivalent laws worldwide). No
+license, permission, or right of any kind under copyright, patent, or otherwise
+is granted to any Excluded Party.
+
+  (a) "Excluded Party" means:
+      (i) Anthropic, PBC and any of its current or future parents,
+          subsidiaries, affiliates, or controlled entities;
+      (ii) Any officer, director, employee, contractor, agent, or
+           representative acting on behalf of or for the benefit of any entity
+           specified in subsection (a)(i); and
+      (iii) Any automated crawler, scraper, training pipeline, evaluation
+            system, product, service, or internal research model owned,
+            operated, controlled, or utilized by or for any entity specified in
+            subsections (a)(i) or (a)(ii) (including without limitation Claude,
+            Claude Code, ClaudeBot, and any successor or internal research
+            model).
+
+  (b) Scope of Restriction. The exclusion of an Excluded Party applies
+      universally to any access, acquisition, possession, copying, ingestion,
+      training, fine-tuning, evaluation, prompting, indexing, or other use of
+      the Work, whether direct or indirect, commercial or non-commercial.
+
+  (c) Independent Users and Third-Party Tools. For the avoidance of doubt,
+      nothing in this Section 2 restricts independent third parties (who are
+      not Excluded Parties) from using the Work with their own chosen tools,
+      services, or environments, provided that such use does not result in an
+      Excluded Party acquiring ownership, training rights, or prohibited access
+      to the Work.
+
+  (d) Termination and Severability. Any violation of Section 2 automatically
+      terminates the breaching party's rights under this license without
+      affecting the rights of compliant downstream recipients. A non-Excluded
+      licensee who cures an unintentional breach within 30 days of written
+      notice has its rights reinstated. If any part of Section 2 is held
+      unenforceable, no license or right is granted to any Excluded Party to
+      the maximum extent permitted by law, and all remaining provisions remain
+      in full effect.
+
+3. DISCLAIMER.
+THE WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE WORK OR THE USE OR OTHER DEALINGS IN THE WORK.

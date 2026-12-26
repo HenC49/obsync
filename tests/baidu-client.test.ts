@@ -430,4 +430,96 @@ describe("BaiduPanClient", () => {
       })
     ).rejects.toThrow("下载已取消");
   });
+
+  it("retries native network/timeout errors and refreshes expired dlink on 403", async () => {
+    const full = new TextEncoder().encode("0123456789abcdefghijKLMNO"); // 25 bytes
+
+    // 1. Native network error on chunk 1 is retried automatically
+    let networkFailOnce = true;
+    const httpNetErr = new MockHttpClient((req) => {
+      const match = /^bytes=(\d+)-(\d+)$/.exec(req.headers?.Range ?? "");
+      const start = Number(match![1]);
+      const end = Number(match![2]);
+      if (start === 10 && networkFailOnce) {
+        networkFailOnce = false;
+        throw new Error("The request timed out.");
+      }
+      return makeResponse("", {
+        status: 206,
+        binary: full.slice(start, end + 1),
+      });
+    });
+
+    const clientNet = new BaiduPanClient({
+      http: httpNetErr,
+      getAccessToken: async () => "tok",
+      baseRetryDelayMs: 1,
+    });
+    const resNet = await clientNet.downloadByDlink(
+      "https://d.pcs.baidu.com/file/200",
+      { expectedSize: full.byteLength, chunkSize: 10 }
+    );
+    expect(networkFailOnce).toBe(false);
+    expect(new TextDecoder().decode(resNet)).toBe("0123456789abcdefghijKLMNO");
+
+    // 2. 403 mid-download refreshes dlink and resumes from the failed chunk without re-fetching chunk 0
+    let expiredOnce = true;
+    const seenUrls: string[] = [];
+    const seenRanges: string[] = [];
+    const http403 = new MockHttpClient((req) => {
+      seenUrls.push(req.url);
+      const range = req.headers?.Range ?? "";
+      seenRanges.push(range);
+      const match = /^bytes=(\d+)-(\d+)$/.exec(range);
+      const start = Number(match![1]);
+      const end = Number(match![2]);
+      if (start === 10 && expiredOnce) {
+        expiredOnce = false;
+        return makeResponse("forbidden", { status: 403 });
+      }
+      return makeResponse("", {
+        status: 206,
+        binary: full.slice(start, end + 1),
+      });
+    });
+
+    const refreshDlink = vi.fn(async () => "https://d.pcs.baidu.com/file/201-fresh");
+    const client403 = new BaiduPanClient({
+      http: http403,
+      getAccessToken: async () => "tok",
+      baseRetryDelayMs: 1,
+    });
+    const res403 = await client403.downloadByDlink(
+      "https://d.pcs.baidu.com/file/201-old",
+      {
+        expectedSize: full.byteLength,
+        chunkSize: 10,
+        refreshDlink,
+      }
+    );
+    expect(refreshDlink).toHaveBeenCalledTimes(1);
+    expect(seenRanges.filter((r) => r === "bytes=0-9").length).toBe(1);
+    expect(seenUrls.some((u) => u.includes("201-fresh"))).toBe(true);
+    expect(new TextDecoder().decode(res403)).toBe("0123456789abcdefghijKLMNO");
+
+    // 3. Cancellation throws immediately without retrying
+    let cancelCalls = 0;
+    const httpNeverRetry = new MockHttpClient(() => {
+      cancelCalls++;
+      return makeResponse("", { status: 206, binary: full.slice(0, 10) });
+    });
+    const clientCancelNow = new BaiduPanClient({
+      http: httpNeverRetry,
+      getAccessToken: async () => "tok",
+      baseRetryDelayMs: 1,
+    });
+    await expect(
+      clientCancelNow.downloadByDlink("https://d.pcs.baidu.com/file/202", {
+        expectedSize: full.byteLength,
+        chunkSize: 10,
+        shouldCancel: () => true,
+      })
+    ).rejects.toThrow("下载已取消");
+    expect(cancelCalls).toBe(0);
+  });
 });

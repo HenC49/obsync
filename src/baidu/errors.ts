@@ -17,6 +17,13 @@ const FRIENDLY_MESSAGES: Record<number, string> = {
 export const AUTH_ERROR_CODES = new Set<number>([110, 111, -6]);
 export const RETRYABLE_ERROR_CODES = new Set<number>([31034, 31045, 31362]);
 
+export class DownloadCancelledError extends Error {
+  constructor(message = "下载已取消") {
+    super(message);
+    this.name = "DownloadCancelledError";
+  }
+}
+
 export class BaiduApiError extends Error {
   public readonly errno: number;
   public readonly errmsg: string;
@@ -59,6 +66,7 @@ export function createBaiduError(
   const isAuthError = AUTH_ERROR_CODES.has(errno);
   const retryable =
     RETRYABLE_ERROR_CODES.has(errno) ||
+    httpStatus === 408 ||
     httpStatus === 429 ||
     (httpStatus !== undefined && httpStatus >= 500);
 
@@ -77,5 +85,12 @@ export function isPermissionError(err: unknown): boolean {
   return (
     err instanceof BaiduApiError &&
     (err.errno === 20020 || err.errno === 31064)
+  );
+}
+
+export function isDlinkExpiredError(err: unknown): boolean {
+  return (
+    err instanceof BaiduApiError &&
+    (err.httpStatus === 401 || err.httpStatus === 403 || err.errno === 31326)
   );
 }

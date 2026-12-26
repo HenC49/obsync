@@ -4,6 +4,8 @@ import { getBaseName, getParentDir, normalizeRemoteRoot } from "../utils/path";
 import {
   BaiduApiError,
   createBaiduError,
+  DownloadCancelledError,
+  isDlinkExpiredError,
   isPathNotFoundError,
   isPermissionError,
 } from "./errors";
@@ -17,7 +19,7 @@ import {
 const PAN_API_BASE = "https://pan.baidu.com";
 const PCS_UPLOAD_BASE = "https://d.pcs.baidu.com";
 export const UPLOAD_CHUNK_SIZE = 4 * 1024 * 1024; // 4 MB
-export const DOWNLOAD_CHUNK_SIZE = 4 * 1024 * 1024; // 4 MB
+export const DOWNLOAD_CHUNK_SIZE = 1 * 1024 * 1024; // 1 MB
 
 export interface DownloadOptions {
   expectedSize?: number;
@@ -29,6 +31,7 @@ export interface DownloadOptions {
     endMs: number
   ) => void;
   shouldCancel?: () => boolean;
+  refreshDlink?: () => Promise<string | null>;
 }
 
 const FORM_CONTENT_TYPE = "application/x-www-form-urlencoded";
@@ -133,8 +136,10 @@ export class BaiduPanClient {
   }
 
   private async withRetryAndAuth<T>(
-    fn: (token: string) => Promise<T>
+    fn: (token: string) => Promise<T>,
+    maxRetriesOverride?: number
   ): Promise<T> {
+    const maxRetries = maxRetriesOverride ?? this.maxRetries;
     let refreshed = false;
     let attempt = 0;
 
@@ -147,6 +152,10 @@ export class BaiduPanClient {
       try {
         return await fn(token);
       } catch (err) {
+        if (err instanceof DownloadCancelledError) {
+          throw err;
+        }
+
         if (err instanceof BaiduApiError) {
           if (err.isAuthError && !refreshed && this.onAuthExpired) {
             refreshed = true;
@@ -156,13 +165,27 @@ export class BaiduPanClient {
             }
           }
 
-          if (err.retryable && attempt < this.maxRetries) {
+          if (err.retryable && attempt < maxRetries) {
             const jitter = Math.floor(Math.random() * 150);
-            const delay = this.baseRetryDelayMs * Math.pow(2, attempt) + jitter;
+            const delay =
+              Math.min(8000, this.baseRetryDelayMs * Math.pow(2, attempt)) +
+              jitter;
             attempt++;
             await defaultSleep(delay);
             continue;
           }
+          throw err;
+        }
+
+        // Retry transient native network/timeout errors thrown by requestUrl
+        if (!(err instanceof SyntaxError) && attempt < maxRetries) {
+          const jitter = Math.floor(Math.random() * 150);
+          const delay =
+            Math.min(8000, this.baseRetryDelayMs * Math.pow(2, attempt)) +
+            jitter;
+          attempt++;
+          await defaultSleep(delay);
+          continue;
         }
         throw err;
       }
@@ -531,6 +554,9 @@ export class BaiduPanClient {
         ? Math.floor(options.chunkSize)
         : DOWNLOAD_CHUNK_SIZE;
     const expectedSize = options.expectedSize ?? 0;
+    const downloadMaxRetries = 5;
+    let currentDlink = dlink;
+    let dlinkRefreshCount = 0;
 
     const parseDownloadError = (res: HttpResponse): BaiduApiError => {
       let errno = res.status;
@@ -545,26 +571,55 @@ export class BaiduPanClient {
       return createBaiduError(errno, errmsg, res.status);
     };
 
+    const withDlinkRefresh = async <T>(
+      operation: (activeDlink: string) => Promise<T>
+    ): Promise<T> => {
+      while (true) {
+        try {
+          return await operation(currentDlink);
+        } catch (err) {
+          if (
+            isDlinkExpiredError(err) &&
+            options.refreshDlink &&
+            dlinkRefreshCount < 3
+          ) {
+            dlinkRefreshCount++;
+            const refreshed = await options.refreshDlink();
+            if (refreshed) {
+              currentDlink = refreshed;
+              continue;
+            }
+          }
+          throw err;
+        }
+      }
+    };
+
     // Small or unknown-size files use a single GET request
     if (expectedSize <= chunkSize) {
       if (options.shouldCancel?.()) {
-        throw new Error("下载已取消");
+        throw new DownloadCancelledError();
       }
       const startMs = Date.now();
-      const bytes = await this.withRetryAndAuth(async (token) => {
-        const url = appendQueryParam(dlink, "access_token", token);
-        const res = await this.http.request({
-          url,
-          method: "GET",
-          headers: {
-            "User-Agent": "pan.baidu.com",
-          },
-        });
-        if (res.status >= 400) {
-          throw parseDownloadError(res);
-        }
-        return new Uint8Array(res.arrayBuffer);
-      });
+      const bytes = await withDlinkRefresh((activeDlink) =>
+        this.withRetryAndAuth(async (token) => {
+          if (options.shouldCancel?.()) {
+            throw new DownloadCancelledError();
+          }
+          const url = appendQueryParam(activeDlink, "access_token", token);
+          const res = await this.http.request({
+            url,
+            method: "GET",
+            headers: {
+              "User-Agent": "pan.baidu.com",
+            },
+          });
+          if (res.status >= 400) {
+            throw parseDownloadError(res);
+          }
+          return new Uint8Array(res.arrayBuffer);
+        }, downloadMaxRetries)
+      );
       options.onChunkDownloaded?.(bytes.byteLength, startMs, Date.now());
       return bytes;
     }
@@ -589,38 +644,40 @@ export class BaiduPanClient {
       endMs: number;
     }> => {
       const expectedLen = end - start + 1;
-      return this.withRetryAndAuth(async (token) => {
-        if (options.shouldCancel?.()) {
-          throw new Error("下载已取消");
-        }
-        const startMs = Date.now();
-        const url = appendQueryParam(dlink, "access_token", token);
-        const res = await this.http.request({
-          url,
-          method: "GET",
-          headers: {
-            "User-Agent": "pan.baidu.com",
-            Range: `bytes=${start}-${end}`,
-          },
-        });
-        if (res.status >= 400) {
-          throw parseDownloadError(res);
-        }
-        const bytes = new Uint8Array(res.arrayBuffer);
-        const endMs = Date.now();
+      return withDlinkRefresh((activeDlink) =>
+        this.withRetryAndAuth(async (token) => {
+          if (options.shouldCancel?.()) {
+            throw new DownloadCancelledError();
+          }
+          const startMs = Date.now();
+          const url = appendQueryParam(activeDlink, "access_token", token);
+          const res = await this.http.request({
+            url,
+            method: "GET",
+            headers: {
+              "User-Agent": "pan.baidu.com",
+              Range: `bytes=${start}-${end}`,
+            },
+          });
+          if (res.status >= 400) {
+            throw parseDownloadError(res);
+          }
+          const bytes = new Uint8Array(res.arrayBuffer);
+          const endMs = Date.now();
 
-        if (allowFullBody && res.status === 200 && bytes.byteLength === expectedSize) {
+          if (allowFullBody && res.status === 200 && bytes.byteLength === expectedSize) {
+            return { status: res.status, bytes, startMs, endMs };
+          }
+          if (bytes.byteLength !== expectedLen) {
+            throw createBaiduError(
+              31362,
+              `分片长度不完整 (期望 ${expectedLen}，收到 ${bytes.byteLength})`,
+              502
+            );
+          }
           return { status: res.status, bytes, startMs, endMs };
-        }
-        if (bytes.byteLength !== expectedLen) {
-          throw createBaiduError(
-            31362,
-            `分片长度不完整 (期望 ${expectedLen}，收到 ${bytes.byteLength})`,
-            502
-          );
-        }
-        return { status: res.status, bytes, startMs, endMs };
-      });
+        }, downloadMaxRetries)
+      );
     };
 
     // Probe chunk 0 first to detect whether the server honors Range headers
@@ -646,7 +703,7 @@ export class BaiduPanClient {
     const remaining = ranges.slice(1);
     const workerCount = Math.min(
       remaining.length,
-      Math.min(3, Math.max(1, Math.floor(options.chunkConcurrency ?? 3)))
+      Math.min(3, Math.max(1, Math.floor(options.chunkConcurrency ?? 1)))
     );
     let cursor = 0;
     let firstError: unknown = null;
@@ -657,7 +714,7 @@ export class BaiduPanClient {
         (async () => {
           while (cursor < remaining.length && !firstError) {
             if (options.shouldCancel?.()) {
-              firstError = new Error("下载已取消");
+              firstError = new DownloadCancelledError();
               return;
             }
             const range = remaining[cursor++];
@@ -699,6 +756,12 @@ export class BaiduPanClient {
     return this.downloadByDlink(meta.dlink, {
       ...options,
       expectedSize: options.expectedSize ?? meta.size,
+      refreshDlink:
+        options.refreshDlink ??
+        (async () => {
+          const refreshed = await this.getFileMetas([fsId]);
+          return refreshed.get(fsId)?.dlink ?? null;
+        }),
     });
   }
 

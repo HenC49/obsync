@@ -843,10 +843,24 @@ export class SyncEngine {
     metaMap: Map<number, FileMetaEntry>,
     options: DownloadOptions = {}
   ): Promise<Uint8Array> {
+    const refreshDlink = async (): Promise<string | null> => {
+      const refreshed = await this.client.getFileMetas([remote.fs_id]);
+      const freshEntry = refreshed.get(remote.fs_id);
+      if (freshEntry) {
+        metaMap.set(remote.fs_id, freshEntry);
+      }
+      return freshEntry?.dlink ?? null;
+    };
+
+    const optsWithRefresh: DownloadOptions = {
+      ...options,
+      refreshDlink: options.refreshDlink ?? refreshDlink,
+    };
+
     const meta = metaMap.get(remote.fs_id);
     if (meta?.dlink) {
-      return this.client.downloadByDlink(meta.dlink, options);
+      return this.client.downloadByDlink(meta.dlink, optsWithRefresh);
     }
-    return this.client.downloadFile(remote.fs_id, options);
+    return this.client.downloadFile(remote.fs_id, optsWithRefresh);
   }
 }

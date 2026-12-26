@@ -27,6 +27,7 @@ export interface PluginSettings {
   ignorePatterns: string[];
   concurrency: number;
   deleteProtectionPercent: number;
+  showProgressModalOnManualSync: boolean;
   lastSyncAt: number;
   lastSyncSummary: string;
   accountName: string;
@@ -49,6 +50,7 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   ignorePatterns: [".git/**", ".DS_Store", "Thumbs.db", ".trash/**"],
   concurrency: 2,
   deleteProtectionPercent: 50,
+  showProgressModalOnManualSync: false,
   lastSyncAt: 0,
   lastSyncSummary: "",
   accountName: "",
@@ -125,11 +127,32 @@ export interface SyncPlanItem {
   conflictPath?: string;
 }
 
+export interface SyncProgressStats {
+  uploaded: number;
+  downloaded: number;
+  autoMerged: number;
+  manualMerged: number;
+  conflicts: number;
+  deletedLocal: number;
+  deletedRemote: number;
+  errors: number;
+}
+
 export interface SyncProgress {
   phase: "scanning" | "planning" | "syncing" | "deleting" | "done";
   current: number;
   total: number;
   message: string;
+  direction?: "upload" | "download";
+  transferredBytes?: number;
+  totalBytes?: number;
+  uploadedBytes?: number;
+  downloadedBytes?: number;
+  uploadSpeedBps?: number;
+  downloadSpeedBps?: number;
+  overallSpeedBps?: number;
+  etaSeconds?: number | null;
+  stats?: SyncProgressStats;
 }
 
 export interface SyncReport {

@@ -335,8 +335,15 @@ export class BaiduPanClient {
   async uploadFile(
     remotePath: string,
     content: Uint8Array,
-    localMtimeSec?: number
+    localMtimeSec?: number,
+    onChunkUploaded?: (
+      bytesDelta: number,
+      startMs: number,
+      endMs: number,
+      rapid?: boolean
+    ) => void
   ): Promise<RemoteFileItem> {
+    const uploadStart = Date.now();
     const normalizedPath = normalizeRemoteRoot(remotePath);
     const parentDir = getParentDir(normalizedPath);
     if (parentDir && parentDir !== "/") {
@@ -387,6 +394,7 @@ export class BaiduPanClient {
 
     if (precreate.return_type === 2 && precreate.info) {
       const info = precreate.info;
+      onChunkUploaded?.(totalSize, uploadStart, Date.now(), true);
       return {
         fs_id: info.fs_id ?? 0,
         path: info.path ?? normalizedPath,
@@ -414,6 +422,7 @@ export class BaiduPanClient {
         const chunk = chunks[partseq];
         if (!chunk) continue;
 
+        const chunkStart = Date.now();
         await this.withRetryAndAuth(async (token) => {
           const url =
             `${PCS_UPLOAD_BASE}/rest/2.0/pcs/superfile2?method=upload` +
@@ -437,6 +446,7 @@ export class BaiduPanClient {
           });
           this.parseXpanJson(res);
         });
+        onChunkUploaded?.(chunk.byteLength, chunkStart, Date.now(), false);
       }
     }
 

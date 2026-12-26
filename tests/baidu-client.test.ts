@@ -249,10 +249,22 @@ describe("BaiduPanClient", () => {
       throw new Error(`Unexpected request: ${req.url}`);
     });
     const clientChunked = new BaiduPanClient({ http: httpChunked, getAccessToken: async () => "t" });
-    const chunkedRes = await clientChunked.uploadFile("/apps/obsync/big.bin", bigData);
+    const chunkEvents: Array<{ bytes: number; rapid?: boolean }> = [];
+    const chunkedRes = await clientChunked.uploadFile(
+      "/apps/obsync/big.bin",
+      bigData,
+      undefined,
+      (bytes, _start, _end, rapid) => {
+        chunkEvents.push({ bytes, rapid });
+      }
+    );
     expect(chunkedRes.fs_id).toBe(20);
     const superUploads = httpChunked.requests.filter((r) => r.url.includes("superfile2"));
     expect(superUploads.length).toBe(2);
+    expect(chunkEvents).toEqual([
+      { bytes: UPLOAD_CHUNK_SIZE, rapid: false },
+      { bytes: 128, rapid: false },
+    ]);
 
     // Rapid upload (return_type === 2)
     const httpRapid = new MockHttpClient((req) => {
@@ -269,11 +281,17 @@ describe("BaiduPanClient", () => {
       throw new Error(`Unexpected request: ${req.url}`);
     });
     const clientRapid = new BaiduPanClient({ http: httpRapid, getAccessToken: async () => "t" });
+    const rapidEvents: Array<{ bytes: number; rapid?: boolean }> = [];
     const rapidRes = await clientRapid.uploadFile(
       "/apps/obsync/fast.md",
-      new TextEncoder().encode("abc")
+      new TextEncoder().encode("abc"),
+      undefined,
+      (bytes, _start, _end, rapid) => {
+        rapidEvents.push({ bytes, rapid });
+      }
     );
     expect(rapidRes.fs_id).toBe(30);
+    expect(rapidEvents).toEqual([{ bytes: 3, rapid: true }]);
     expect(httpRapid.requests.some((r) => r.url.includes("superfile2"))).toBe(false);
     expect(httpRapid.requests.some((r) => r.url.includes("method=create") && String(r.body).includes("isdir=0"))).toBe(false);
   });

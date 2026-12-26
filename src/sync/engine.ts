@@ -22,6 +22,7 @@ import {
   threeWayMerge,
 } from "./merge";
 import { evaluateDeleteProtection, planSync } from "./planner";
+import { TransferMeter } from "./transfer-meter";
 import { VaultStorage } from "./vault-adapter";
 
 const textEncoder = new TextEncoder();
@@ -160,6 +161,74 @@ export class SyncEngine {
     const nextState: Record<string, FileRecord> = { ...this.getSyncState() };
     let stateMutated = false;
 
+    const meter = new TransferMeter();
+    let totalOps = 0;
+    let completedOps = 0;
+
+    const emitProgress = (
+      phase: SyncProgress["phase"],
+      current: number,
+      total: number,
+      message: string,
+      direction?: "upload" | "download"
+    ): void => {
+      if (!onProgress) return;
+      const snap = meter.getSnapshot();
+      onProgress({
+        phase,
+        current,
+        total,
+        message,
+        direction,
+        ...snap,
+        stats: {
+          uploaded: report.uploaded,
+          downloaded: report.downloaded,
+          autoMerged: report.autoMerged,
+          manualMerged: report.manualMerged,
+          conflicts: report.conflicts,
+          deletedLocal: report.deletedLocal,
+          deletedRemote: report.deletedRemote,
+          errors: report.errors.length,
+        },
+      });
+    };
+
+    const makeUploadChunkHandler =
+      (relPath: string) =>
+      (
+        bytesDelta: number,
+        startMs: number,
+        endMs: number,
+        rapid?: boolean
+      ): void => {
+        meter.recordTransfer({
+          direction: "upload",
+          bytes: bytesDelta,
+          startMs,
+          endMs,
+          rapid,
+        });
+        emitProgress("syncing", completedOps, totalOps, relPath, "upload");
+      };
+
+    const downloadWithMeter = async (
+      relPath: string,
+      remote: RemoteFileItem,
+      metaMap: Map<number, FileMetaEntry>
+    ): Promise<Uint8Array> => {
+      const startMs = Date.now();
+      const data = await this.downloadRemote(remote, metaMap);
+      meter.recordTransfer({
+        direction: "download",
+        bytes: data.byteLength,
+        startMs,
+        endMs: Date.now(),
+      });
+      emitProgress("syncing", completedOps, totalOps, relPath, "download");
+      return data;
+    };
+
     // Serialize interactive conflict prompts so only one modal opens at a time
     let resolverChain: Promise<unknown> = Promise.resolve();
     const enqueueResolver = <T>(fn: () => Promise<T>): Promise<T> => {
@@ -193,7 +262,8 @@ export class SyncEngine {
       const uploaded = await this.client.uploadFile(
         remotePath,
         mergedBytes,
-        localMtime / 1000
+        localMtime / 1000,
+        makeUploadChunkHandler(relPath)
       );
 
       await saveBaseIfText(relPath, mergedBytes);
@@ -236,7 +306,8 @@ export class SyncEngine {
       const uploadedConflict = await this.client.uploadFile(
         conflictRemotePath,
         localBytes,
-        localMtime / 1000
+        localMtime / 1000,
+        makeUploadChunkHandler(conflictPath)
       );
 
       await saveBaseIfText(item.path, remoteBytes);
@@ -469,8 +540,21 @@ export class SyncEngine {
         metaMap = await this.client.getFileMetas(downloadFsIds);
       }
 
-      const totalOps = transferItems.length + remoteDeleteItems.length;
-      let completedOps = 0;
+      let totalPlannedBytes = 0;
+      for (const item of transferItems) {
+        if (item.action === "upload") {
+          totalPlannedBytes += item.local?.size ?? 0;
+        } else if (item.action === "download") {
+          totalPlannedBytes += item.remote?.size ?? 0;
+        } else if (item.action === "conflict_keep_both" || item.action === "merge") {
+          totalPlannedBytes += (item.local?.size ?? 0) + (item.remote?.size ?? 0);
+        }
+      }
+      meter.setTotalBytes(totalPlannedBytes);
+
+      totalOps = transferItems.length + remoteDeleteItems.length;
+      completedOps = 0;
+      emitProgress("syncing", 0, totalOps, "准备开始传输...");
       const concurrency = Math.max(
         1,
         Math.min(5, Math.floor(settings.concurrency || 2))
@@ -494,7 +578,8 @@ export class SyncEngine {
             const uploaded = await this.client.uploadFile(
               remotePath,
               bytes,
-              localMtime / 1000
+              localMtime / 1000,
+              makeUploadChunkHandler(item.path)
             );
             await saveBaseIfText(item.path, bytes);
             nextState[item.path] = {
@@ -510,7 +595,7 @@ export class SyncEngine {
             stateMutated = true;
             report.uploaded++;
           } else if (item.action === "download" && item.remote) {
-            const data = await this.downloadRemote(item.remote, metaMap);
+            const data = await downloadWithMeter(item.path, item.remote, metaMap);
             const remoteMtimeMs = item.remote.server_mtime * 1000;
             await this.vault.writeBinary(item.path, data, remoteMtimeMs);
             await saveBaseIfText(item.path, data);
@@ -531,7 +616,7 @@ export class SyncEngine {
           } else if (item.action === "conflict_keep_both" && item.remote) {
             const localBytes = await this.vault.readBinary(item.path);
             const localStat = await this.vault.stat(item.path);
-            const remoteBytes = await this.downloadRemote(item.remote, metaMap);
+            const remoteBytes = await downloadWithMeter(item.path, item.remote, metaMap);
             await executeKeepBoth(
               item,
               item.remote,
@@ -545,7 +630,7 @@ export class SyncEngine {
             const localStat = await this.vault.stat(item.path);
             const localMtime =
               localStat?.mtime ?? item.local?.mtime ?? Date.now();
-            const remoteBytes = await this.downloadRemote(item.remote, metaMap);
+            const remoteBytes = await downloadWithMeter(item.path, item.remote, metaMap);
             const remoteMtimeMs = item.remote.server_mtime * 1000;
 
             const localMd5 = md5(localBytes);
@@ -651,12 +736,7 @@ export class SyncEngine {
           report.errors.push(`${item.path}: ${message}`);
         } finally {
           completedOps++;
-          onProgress?.({
-            phase: "syncing",
-            current: completedOps,
-            total: totalOps,
-            message: item.path,
-          });
+          emitProgress("syncing", completedOps, totalOps, item.path);
         }
       };
 
@@ -685,12 +765,12 @@ export class SyncEngine {
 
       // Batch delete remote files if not cancelled
       if (!this.cancelRequested && remoteDeleteItems.length > 0) {
-        onProgress?.({
-          phase: "deleting",
-          current: completedOps,
-          total: totalOps,
-          message: `正在删除 ${remoteDeleteItems.length} 个云端文件...`,
-        });
+        emitProgress(
+          "deleting",
+          completedOps,
+          totalOps,
+          `正在删除 ${remoteDeleteItems.length} 个云端文件...`
+        );
         const remotePaths = remoteDeleteItems.map((i) => i.remote!.path);
         try {
           await this.client.deleteRemotePaths(remotePaths);
@@ -710,12 +790,12 @@ export class SyncEngine {
       }
 
       report.finishedAt = Date.now();
-      onProgress?.({
-        phase: "done",
-        current: totalOps,
-        total: totalOps,
-        message: report.cancelled ? "同步已取消" : "同步完成",
-      });
+      emitProgress(
+        "done",
+        totalOps,
+        totalOps,
+        report.cancelled ? "同步已取消" : "同步完成"
+      );
 
       await this.saveState(nextState, report);
       stateMutated = false;

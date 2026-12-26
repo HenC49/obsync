@@ -110,9 +110,16 @@ class MemoryBaiduClient {
   async uploadFile(
     remotePath: string,
     content: Uint8Array,
-    localMtimeSec?: number
+    localMtimeSec?: number,
+    onChunkUploaded?: (
+      bytesDelta: number,
+      startMs: number,
+      endMs: number,
+      rapid?: boolean
+    ) => void
   ): Promise<RemoteFileItem> {
     this.uploadCount++;
+    const startMs = Date.now();
     const id = this.nextFsId++;
     const item: RemoteFileItem = {
       fs_id: id,
@@ -124,6 +131,7 @@ class MemoryBaiduClient {
       md5: md5(content),
     };
     this.files.set(remotePath, { item, data: new Uint8Array(content) });
+    onChunkUploaded?.(content.byteLength, startMs, startMs + 100, false);
     return { ...item };
   }
 
@@ -463,5 +471,32 @@ describe("SyncEngine & planner", () => {
     expect(
       Array.from(hBin.vault.files.keys()).some((k) => k.includes(".conflict-"))
     ).toBe(true);
+  });
+
+  it("emits byte progress, transfer speeds, and live stats during sync", async () => {
+    const h = createHarness();
+    h.vault.setFile("up.md", "upload payload 1234", 1_700_000_000_000);
+    h.remote.setFile("/apps/obsync/down.md", "download payload 5678", 1_700_000_010);
+
+    const events: import("../src/types").SyncProgress[] = [];
+    await h.engine.runSync({
+      onProgress: (p) => events.push(p),
+    });
+
+    const uploadEvent = events.find((e) => e.direction === "upload");
+    const downloadEvent = events.find((e) => e.direction === "download");
+    const doneEvent = events[events.length - 1];
+
+    expect(uploadEvent?.uploadedBytes).toBe(enc.encode("upload payload 1234").byteLength);
+    expect((uploadEvent?.uploadSpeedBps ?? 0)).toBeGreaterThan(0);
+    expect(downloadEvent?.downloadedBytes).toBe(enc.encode("download payload 5678").byteLength);
+    expect((downloadEvent?.downloadSpeedBps ?? 0)).toBeGreaterThan(0);
+    expect(doneEvent.phase).toBe("done");
+    expect(doneEvent.transferredBytes).toBe(
+      enc.encode("upload payload 1234").byteLength +
+        enc.encode("download payload 5678").byteLength
+    );
+    expect(doneEvent.stats?.uploaded).toBe(1);
+    expect(doneEvent.stats?.downloaded).toBe(1);
   });
 });

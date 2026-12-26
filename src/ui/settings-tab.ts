@@ -324,6 +324,16 @@ export class BaiduSyncSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
+      .setName("手动同步时自动弹出进度窗口")
+      .setDesc("手动触发同步时自动打开带进度条与上传/下载速度的弹窗（移动端尤其推荐；不开启时也会在顶部显示实时刷新提示）")
+      .addToggle((toggle) =>
+        toggle.setValue(s.showProgressModalOnManualSync).onChange(async (value) => {
+          s.showProgressModalOnManualSync = value;
+          await this.plugin.savePersistedData();
+        })
+      );
+
+    new Setting(containerEl)
       .setName("同步配置目录 (.obsidian)")
       .setDesc("插件自身凭证 data.json 和 workspace*.json 始终自动排除")
       .addToggle((toggle) =>

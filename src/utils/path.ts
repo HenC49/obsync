@@ -201,6 +201,29 @@ export function formatBytes(bytes: number): string {
   return `${value.toFixed(fixed)} ${units[unitIdx]}`;
 }
 
+export function formatSpeed(bytesPerSec: number): string {
+  if (!Number.isFinite(bytesPerSec) || bytesPerSec <= 0) return "";
+  return `${formatBytes(bytesPerSec)}/s`;
+}
+
+export function formatEta(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds <= 0) {
+    return "";
+  }
+  const totalSec = Math.ceil(seconds);
+  if (totalSec < 60) {
+    return `${totalSec}秒`;
+  }
+  if (totalSec < 3600) {
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
+    return s > 0 ? `${m}分${s}秒` : `${m}分`;
+  }
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  return m > 0 ? `${h}小时${m}分` : `${h}小时`;
+}
+
 export function formatTimestamp(ms: number): string {
   if (!ms) return "从未同步";
   const d = new Date(ms);

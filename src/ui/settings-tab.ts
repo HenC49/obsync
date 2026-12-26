@@ -364,6 +364,28 @@ export class BaiduSyncSettingTab extends PluginSettingTab {
       });
 
     new Setting(containerEl)
+      .setName("跳过超大文件（MB）")
+      .setDesc("超过此大小的文件将被跳过，不上传、不下载也不删除（0 表示不限制；移动端可设为如 10 或 20 以跳过大 PPT/视频）")
+      .addText((text) =>
+        text
+          .setPlaceholder("0")
+          .setValue(String(s.maxFileSizeMB))
+          .onChange(async (value) => {
+            const trimmed = value.trim();
+            if (trimmed === "") {
+              s.maxFileSizeMB = 0;
+              await this.plugin.savePersistedData();
+              return;
+            }
+            const parsed = Number(trimmed);
+            if (Number.isFinite(parsed) && parsed >= 0) {
+              s.maxFileSizeMB = parsed;
+              await this.plugin.savePersistedData();
+            }
+          })
+      );
+
+    new Setting(containerEl)
       .setName("并发传输数")
       .setDesc(`当前：${s.concurrency}（建议 2–3，过高可能触发百度网盘限流）`)
       .addSlider((slider) =>

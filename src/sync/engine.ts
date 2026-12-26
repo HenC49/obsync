@@ -1,4 +1,8 @@
-import { BaiduPanClient, FileMetaEntry } from "../baidu/client";
+import {
+  BaiduPanClient,
+  DownloadOptions,
+  FileMetaEntry,
+} from "../baidu/client";
 import {
   FileRecord,
   PluginSettings,
@@ -218,14 +222,30 @@ export class SyncEngine {
       metaMap: Map<number, FileMetaEntry>
     ): Promise<Uint8Array> => {
       const startMs = Date.now();
-      const data = await this.downloadRemote(remote, metaMap);
-      meter.recordTransfer({
-        direction: "download",
-        bytes: data.byteLength,
-        startMs,
-        endMs: Date.now(),
+      let chunkReported = false;
+      const data = await this.downloadRemote(remote, metaMap, {
+        expectedSize: remote.size,
+        shouldCancel: () => this.cancelRequested,
+        onChunkDownloaded: (bytesDelta, chunkStart, chunkEnd) => {
+          chunkReported = true;
+          meter.recordTransfer({
+            direction: "download",
+            bytes: bytesDelta,
+            startMs: chunkStart,
+            endMs: chunkEnd,
+          });
+          emitProgress("syncing", completedOps, totalOps, relPath, "download");
+        },
       });
-      emitProgress("syncing", completedOps, totalOps, relPath, "download");
+      if (!chunkReported) {
+        meter.recordTransfer({
+          direction: "download",
+          bytes: data.byteLength,
+          startMs,
+          endMs: Date.now(),
+        });
+        emitProgress("syncing", completedOps, totalOps, relPath, "download");
+      }
       return data;
     };
 
@@ -372,6 +392,10 @@ export class SyncEngine {
         prevState: nextState,
         direction: settings.syncDirection,
         conflictStrategy: settings.conflictStrategy,
+        maxFileSizeBytes:
+          settings.maxFileSizeMB > 0
+            ? settings.maxFileSizeMB * 1024 * 1024
+            : 0,
       });
 
       // Refine plan with MD5 verification for touched-mtime files and initial both-exist files
@@ -816,12 +840,13 @@ export class SyncEngine {
 
   private async downloadRemote(
     remote: RemoteFileItem,
-    metaMap: Map<number, FileMetaEntry>
+    metaMap: Map<number, FileMetaEntry>,
+    options: DownloadOptions = {}
   ): Promise<Uint8Array> {
     const meta = metaMap.get(remote.fs_id);
     if (meta?.dlink) {
-      return this.client.downloadByDlink(meta.dlink);
+      return this.client.downloadByDlink(meta.dlink, options);
     }
-    return this.client.downloadFile(remote.fs_id);
+    return this.client.downloadFile(remote.fs_id, options);
   }
 }

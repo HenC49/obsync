@@ -17,6 +17,19 @@ import {
 const PAN_API_BASE = "https://pan.baidu.com";
 const PCS_UPLOAD_BASE = "https://d.pcs.baidu.com";
 export const UPLOAD_CHUNK_SIZE = 4 * 1024 * 1024; // 4 MB
+export const DOWNLOAD_CHUNK_SIZE = 4 * 1024 * 1024; // 4 MB
+
+export interface DownloadOptions {
+  expectedSize?: number;
+  chunkSize?: number;
+  chunkConcurrency?: number;
+  onChunkDownloaded?: (
+    bytesDelta: number,
+    startMs: number,
+    endMs: number
+  ) => void;
+  shouldCancel?: () => boolean;
+}
 
 const FORM_CONTENT_TYPE = "application/x-www-form-urlencoded";
 const FILEMETAS_BATCH_SIZE = 100;
@@ -509,39 +522,184 @@ export class BaiduPanClient {
     return result;
   }
 
-  async downloadByDlink(dlink: string): Promise<Uint8Array> {
-    return this.withRetryAndAuth(async (token) => {
-      const url = appendQueryParam(dlink, "access_token", token);
-      const res = await this.http.request({
-        url,
-        method: "GET",
-        headers: {
-          "User-Agent": "pan.baidu.com",
-        },
-      });
-      if (res.status >= 400) {
-        let errno = res.status;
-        let errmsg = res.text.slice(0, 200);
-        try {
-          const parsed = res.json<RawXpanResponse>();
-          errno = parsed.errno ?? parsed.error_code ?? errno;
-          errmsg = parsed.errmsg ?? parsed.error_msg ?? errmsg;
-        } catch {
-          // Non-JSON error body
-        }
-        throw createBaiduError(errno, errmsg, res.status);
+  async downloadByDlink(
+    dlink: string,
+    options: DownloadOptions = {}
+  ): Promise<Uint8Array> {
+    const chunkSize =
+      options.chunkSize && options.chunkSize > 0
+        ? Math.floor(options.chunkSize)
+        : DOWNLOAD_CHUNK_SIZE;
+    const expectedSize = options.expectedSize ?? 0;
+
+    const parseDownloadError = (res: HttpResponse): BaiduApiError => {
+      let errno = res.status;
+      let errmsg = res.text.slice(0, 200);
+      try {
+        const parsed = res.json<RawXpanResponse>();
+        errno = parsed.errno ?? parsed.error_code ?? errno;
+        errmsg = parsed.errmsg ?? parsed.error_msg ?? errmsg;
+      } catch {
+        // Non-JSON error body
       }
-      return new Uint8Array(res.arrayBuffer);
-    });
+      return createBaiduError(errno, errmsg, res.status);
+    };
+
+    // Small or unknown-size files use a single GET request
+    if (expectedSize <= chunkSize) {
+      if (options.shouldCancel?.()) {
+        throw new Error("下载已取消");
+      }
+      const startMs = Date.now();
+      const bytes = await this.withRetryAndAuth(async (token) => {
+        const url = appendQueryParam(dlink, "access_token", token);
+        const res = await this.http.request({
+          url,
+          method: "GET",
+          headers: {
+            "User-Agent": "pan.baidu.com",
+          },
+        });
+        if (res.status >= 400) {
+          throw parseDownloadError(res);
+        }
+        return new Uint8Array(res.arrayBuffer);
+      });
+      options.onChunkDownloaded?.(bytes.byteLength, startMs, Date.now());
+      return bytes;
+    }
+
+    // Large files use HTTP Range chunked download with independent per-chunk retries
+    const ranges: Array<{ start: number; end: number }> = [];
+    for (let start = 0; start < expectedSize; start += chunkSize) {
+      ranges.push({
+        start,
+        end: Math.min(start + chunkSize - 1, expectedSize - 1),
+      });
+    }
+
+    const fetchRange = async (
+      start: number,
+      end: number,
+      allowFullBody = false
+    ): Promise<{
+      status: number;
+      bytes: Uint8Array;
+      startMs: number;
+      endMs: number;
+    }> => {
+      const expectedLen = end - start + 1;
+      return this.withRetryAndAuth(async (token) => {
+        if (options.shouldCancel?.()) {
+          throw new Error("下载已取消");
+        }
+        const startMs = Date.now();
+        const url = appendQueryParam(dlink, "access_token", token);
+        const res = await this.http.request({
+          url,
+          method: "GET",
+          headers: {
+            "User-Agent": "pan.baidu.com",
+            Range: `bytes=${start}-${end}`,
+          },
+        });
+        if (res.status >= 400) {
+          throw parseDownloadError(res);
+        }
+        const bytes = new Uint8Array(res.arrayBuffer);
+        const endMs = Date.now();
+
+        if (allowFullBody && res.status === 200 && bytes.byteLength === expectedSize) {
+          return { status: res.status, bytes, startMs, endMs };
+        }
+        if (bytes.byteLength !== expectedLen) {
+          throw createBaiduError(
+            31362,
+            `分片长度不完整 (期望 ${expectedLen}，收到 ${bytes.byteLength})`,
+            502
+          );
+        }
+        return { status: res.status, bytes, startMs, endMs };
+      });
+    };
+
+    // Probe chunk 0 first to detect whether the server honors Range headers
+    const firstRange = ranges[0];
+    const firstChunk = await fetchRange(firstRange.start, firstRange.end, true);
+    if (firstChunk.status === 200 && firstChunk.bytes.byteLength === expectedSize) {
+      options.onChunkDownloaded?.(
+        firstChunk.bytes.byteLength,
+        firstChunk.startMs,
+        firstChunk.endMs
+      );
+      return firstChunk.bytes;
+    }
+
+    const output = new Uint8Array(expectedSize);
+    output.set(firstChunk.bytes, 0);
+    options.onChunkDownloaded?.(
+      firstChunk.bytes.byteLength,
+      firstChunk.startMs,
+      firstChunk.endMs
+    );
+
+    const remaining = ranges.slice(1);
+    const workerCount = Math.min(
+      remaining.length,
+      Math.min(3, Math.max(1, Math.floor(options.chunkConcurrency ?? 3)))
+    );
+    let cursor = 0;
+    let firstError: unknown = null;
+
+    const workers: Promise<void>[] = [];
+    for (let i = 0; i < workerCount; i++) {
+      workers.push(
+        (async () => {
+          while (cursor < remaining.length && !firstError) {
+            if (options.shouldCancel?.()) {
+              firstError = new Error("下载已取消");
+              return;
+            }
+            const range = remaining[cursor++];
+            try {
+              const chunk = await fetchRange(range.start, range.end, false);
+              output.set(chunk.bytes, range.start);
+              options.onChunkDownloaded?.(
+                chunk.bytes.byteLength,
+                chunk.startMs,
+                chunk.endMs
+              );
+            } catch (err) {
+              if (!firstError) {
+                firstError = err;
+              }
+              return;
+            }
+          }
+        })()
+      );
+    }
+
+    await Promise.all(workers);
+    if (firstError) {
+      throw firstError;
+    }
+    return output;
   }
 
-  async downloadFile(fsId: number): Promise<Uint8Array> {
+  async downloadFile(
+    fsId: number,
+    options: DownloadOptions = {}
+  ): Promise<Uint8Array> {
     const metas = await this.getFileMetas([fsId]);
     const meta = metas.get(fsId);
     if (!meta || !meta.dlink) {
       throw new Error(`未获取到文件的下载链接 (fs_id=${fsId})`);
     }
-    return this.downloadByDlink(meta.dlink);
+    return this.downloadByDlink(meta.dlink, {
+      ...options,
+      expectedSize: options.expectedSize ?? meta.size,
+    });
   }
 
   async deleteRemotePaths(remotePaths: string[]): Promise<void> {

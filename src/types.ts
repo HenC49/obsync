@@ -27,6 +27,7 @@ export interface PluginSettings {
   ignorePatterns: string[];
   concurrency: number;
   deleteProtectionPercent: number;
+  maxFileSizeMB: number;
   showProgressModalOnManualSync: boolean;
   lastSyncAt: number;
   lastSyncSummary: string;
@@ -50,6 +51,7 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   ignorePatterns: [".git/**", ".DS_Store", "Thumbs.db", ".trash/**"],
   concurrency: 2,
   deleteProtectionPercent: 50,
+  maxFileSizeMB: 0,
   showProgressModalOnManualSync: false,
   lastSyncAt: 0,
   lastSyncSummary: "",

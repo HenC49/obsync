@@ -332,4 +332,102 @@ describe("BaiduPanClient", () => {
     const deleteCalls = http.requests.filter((r) => r.url.includes("opera=delete"));
     expect(deleteCalls.length).toBe(2);
   });
+
+  it("downloads large files via HTTP Range chunks with per-chunk retry, 200 fallback, and cancel", async () => {
+    const full = new TextEncoder().encode("0123456789abcdefghijKLMNO"); // 25 bytes
+
+    // 1. 206 Partial Content chunked download (3 chunks: 0-9, 10-19, 20-24) with transient 500 on chunk 1
+    let chunk1Attempts = 0;
+    const rangesSeen: string[] = [];
+    const httpRange = new MockHttpClient((req) => {
+      const rangeHeader = req.headers?.Range ?? "";
+      rangesSeen.push(rangeHeader);
+      const match = /^bytes=(\d+)-(\d+)$/.exec(rangeHeader);
+      if (!match) {
+        throw new Error(`Expected Range header, got: ${rangeHeader}`);
+      }
+      const start = Number(match[1]);
+      const end = Number(match[2]);
+      if (start === 10 && chunk1Attempts === 0) {
+        chunk1Attempts++;
+        return makeResponse("temporary error", { status: 500 });
+      }
+      return makeResponse("", {
+        status: 206,
+        binary: full.slice(start, end + 1),
+      });
+    });
+
+    const clientRange = new BaiduPanClient({
+      http: httpRange,
+      getAccessToken: async () => "tok",
+      baseRetryDelayMs: 1,
+    });
+    const progressDeltas: number[] = [];
+    const assembled = await clientRange.downloadByDlink(
+      "https://d.pcs.baidu.com/file/99",
+      {
+        expectedSize: full.byteLength,
+        chunkSize: 10,
+        chunkConcurrency: 2,
+        onChunkDownloaded: (bytes) => progressDeltas.push(bytes),
+      }
+    );
+
+    expect(new TextDecoder().decode(assembled)).toBe(
+      "0123456789abcdefghijKLMNO"
+    );
+    expect(chunk1Attempts).toBe(1);
+    expect(rangesSeen.filter((r) => r === "bytes=0-9").length).toBe(1);
+    expect(progressDeltas.length).toBe(3);
+    expect(progressDeltas.reduce((a, b) => a + b, 0)).toBe(25);
+
+    // 2. Server ignores Range and returns 200 full body
+    const httpFull = new MockHttpClient(() =>
+      makeResponse("", { status: 200, binary: full })
+    );
+    const clientFull = new BaiduPanClient({
+      http: httpFull,
+      getAccessToken: async () => "tok",
+    });
+    const fullDeltas: number[] = [];
+    const fallbackResult = await clientFull.downloadByDlink(
+      "https://d.pcs.baidu.com/file/100",
+      {
+        expectedSize: full.byteLength,
+        chunkSize: 10,
+        onChunkDownloaded: (bytes) => fullDeltas.push(bytes),
+      }
+    );
+    expect(httpFull.requests.length).toBe(1);
+    expect(new TextDecoder().decode(fallbackResult)).toBe(
+      "0123456789abcdefghijKLMNO"
+    );
+    expect(fullDeltas).toEqual([25]);
+
+    // 3. Cancellation stops remaining chunks
+    let cancelNow = false;
+    const httpCancel = new MockHttpClient((req) => {
+      const match = /^bytes=(\d+)-(\d+)$/.exec(req.headers?.Range ?? "");
+      const start = Number(match![1]);
+      const end = Number(match![2]);
+      cancelNow = true;
+      return makeResponse("", {
+        status: 206,
+        binary: full.slice(start, end + 1),
+      });
+    });
+    const clientCancel = new BaiduPanClient({
+      http: httpCancel,
+      getAccessToken: async () => "tok",
+    });
+    await expect(
+      clientCancel.downloadByDlink("https://d.pcs.baidu.com/file/101", {
+        expectedSize: full.byteLength,
+        chunkSize: 10,
+        chunkConcurrency: 1,
+        shouldCancel: () => cancelNow,
+      })
+    ).rejects.toThrow("下载已取消");
+  });
 });

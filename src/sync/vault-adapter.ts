@@ -118,11 +118,21 @@ export class ObsidianVaultStorage implements VaultStorage {
   ): Promise<void> {
     const normalized = normalizeRelPath(relPath);
     await this.ensureParentDirs(normalized);
-    const copy = new Uint8Array(data.byteLength);
-    copy.set(data);
+    let buffer: ArrayBuffer;
+    if (
+      data.byteOffset === 0 &&
+      data.byteLength === data.buffer.byteLength &&
+      data.buffer instanceof ArrayBuffer
+    ) {
+      buffer = data.buffer;
+    } else {
+      const copy = new Uint8Array(data.byteLength);
+      copy.set(data);
+      buffer = copy.buffer;
+    }
     await this.adapter.writeBinary(
       normalized,
-      copy.buffer,
+      buffer,
       mtimeMs ? { mtime: Math.floor(mtimeMs) } : undefined
     );
   }

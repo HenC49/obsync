@@ -499,4 +499,27 @@ describe("SyncEngine & planner", () => {
     expect(doneEvent.stats?.uploaded).toBe(1);
     expect(doneEvent.stats?.downloaded).toBe(1);
   });
+
+  it("skips oversized local and remote files when maxFileSizeMB is configured", async () => {
+    const maxBytes = 10;
+    const h = createHarness({
+      maxFileSizeMB: maxBytes / (1024 * 1024),
+    });
+
+    h.vault.setFile("small-up.md", "tiny", 1_700_000_000_000);
+    h.vault.setFile("big-up.pptx", "x".repeat(50), 1_700_000_000_000);
+    h.remote.setFile("/apps/obsync/small-down.md", "ok", 1_700_000_010);
+    h.remote.setFile("/apps/obsync/big-down.pptx", "y".repeat(50), 1_700_000_010);
+
+    const res = await h.engine.runSync();
+    expect(res.report.uploaded).toBe(1);
+    expect(res.report.downloaded).toBe(1);
+    expect(res.report.skipped).toBe(2);
+    expect(h.remote.files.has("/apps/obsync/small-up.md")).toBe(true);
+    expect(h.remote.files.has("/apps/obsync/big-up.pptx")).toBe(false);
+    expect(h.vault.files.has("small-down.md")).toBe(true);
+    expect(h.vault.files.has("big-down.pptx")).toBe(false);
+    // Ensure oversized remote file was not deleted either
+    expect(h.remote.files.has("/apps/obsync/big-down.pptx")).toBe(true);
+  });
 });

@@ -17,6 +17,7 @@ export interface PlanSyncParams {
   direction: SyncDirection;
   conflictStrategy: ConflictStrategy;
   mtimeToleranceMs?: number;
+  maxFileSizeBytes?: number;
   now?: Date;
 }
 
@@ -120,6 +121,7 @@ export function planSync(params: PlanSyncParams): SyncPlanItem[] {
     direction,
     conflictStrategy,
     mtimeToleranceMs = DEFAULT_MTIME_TOLERANCE_MS,
+    maxFileSizeBytes = 0,
     now = new Date(),
   } = params;
 
@@ -134,6 +136,21 @@ export function planSync(params: PlanSyncParams): SyncPlanItem[] {
     const local = localFiles.get(path);
     const remote = remoteFiles.get(path);
     const prev = prevState[path];
+
+    if (
+      maxFileSizeBytes > 0 &&
+      ((local && local.size > maxFileSizeBytes) ||
+        (remote && remote.size > maxFileSizeBytes))
+    ) {
+      items.push({
+        path,
+        action: "skip",
+        reason: "超过单文件大小上限",
+        local,
+        remote,
+      });
+      continue;
+    }
 
     if (direction === "upload_only") {
       if (local && !remote) {
